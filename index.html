@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Space Worms: Lobby & Real Worms</title>
+    <style>
+        body { background: #020205; color: #4a90e2; font-family: 'Courier New', monospace; display: flex; flex-direction: column; align-items: center; margin: 0; overflow: hidden; }
+        .ui-layer { position: absolute; inset: 0; display: flex; justify-content: center; align-items: center; z-index: 10; background: rgba(0,0,0,0.85); }
+        .menu-box { background: #111; border: 2px solid #4a90e2; padding: 30px; border-radius: 20px; text-align: center; width: 380px; box-shadow: 0 0 40px #1a3a5a; }
+        canvas { background: radial-gradient(circle, #0a0a1a 0%, #000 100%); border: 2px solid #333; margin-top: 60px; border-radius: 8px; }
+        .hidden { display: none !important; }
+        button { background: transparent; color: #4a90e2; border: 1px solid #4a90e2; padding: 12px; cursor: pointer; margin: 8px 0; width: 100%; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; transition: 0.2s; }
+        button:hover { background: #4a90e2; color: white; box-shadow: 0 0 15px #4a90e2; }
+        input { width: 90%; padding: 10px; margin: 10px 0; background: #000; border: 1px solid #4a90e2; color: white; text-align: center; font-size: 1.1rem; }
+        .hud { position: absolute; top: 15px; display: flex; justify-content: space-around; width: 100%; font-size: 1.4rem; z-index: 5; font-weight: bold; }
+        .p1-text { color: #4a90e2; } .p2-text { color: #e74c3c; }
+    </style>
+</head>
+<body>
+
+<div class="hud" id="hud">
+    <div class="p1-text">P1: <span id="p1-score">0</span>/29</div>
+    <div class="p2-text">P2: <span id="p2-score">0</span>/29</div>
+</div>
+
+<div id="main-menu" class="ui-layer">
+    <div class="menu-box">
+        <h1 style="margin-top:0">SPACE WORMS</h1>
+        <button onclick="showScreen('lobby-menu')">MULTIPLAYER LOBBY</button>
+        <button onclick="setMode('local')">LOCAL PLAY (Same Keyboard)</button>
+        <div style="margin-top:15px; font-size:0.8rem">P1: Arrows | P2: WASD</div>
+    </div>
+</div>
+
+<div id="lobby-menu" class="ui-layer hidden">
+    <div class="menu-box">
+        <h2>LOBBY</h2>
+        <p>Room Code:</p>
+        <h1 id="generated-code" style="color:#f1c40f; letter-spacing:8px">----</h1>
+        <input type="text" id="join-code" placeholder="ENTER CODE TO JOIN">
+        <button onclick="setMode('online')">JOIN / HOST ROOM</button>
+        <button onclick="showScreen('main-menu')">BACK</button>
+    </div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const grid = 20;
+    
+    let p1, p2, star, gameActive = false;
+
+    function init() {
+        canvas.width = 800;
+        canvas.height = 440;
+        document.getElementById('generated-code').innerText = Math.random().toString(36).substring(2, 6).toUpperCase();
+    }
+
+    function showScreen(id) {
+        document.querySelectorAll('.ui-layer').forEach(l => l.classList.add('hidden'));
+        document.getElementById(id).classList.remove('hidden');
+    }
+
+    function setMode(mode) {
+        showScreen('none');
+        resetGame();
+        gameActive = true;
+        runGame();
+    }
+
+    function resetGame() {
+        p1 = { body: [], dir: {x: 1, y: 0}, nextDir: {x: 1, y: 0}, score: 0, color: '#4a90e2' };
+        p2 = { body: [], dir: {x: -1, y: 0}, nextDir: {x: -1, y: 0}, score: 0, color: '#e74c3c' };
+        
+        // Spawn initial bodies
+        for(let i=0; i<5; i++) {
+            p1.body.push({x: 10-i, y: 10});
+            p2.body.push({x: 30+i, y: 10});
+        }
+        spawnStar();
+    }
+
+    function spawnStar() {
+        star = { x: Math.floor(Math.random() * (canvas.width/grid)), y: Math.floor(Math.random() * (canvas.height/grid)) };
+    }
+
+    window.onkeydown = e => {
+        // P1: Arrows
+        if (e.key === 'ArrowUp' && p1.dir.y === 0) p1.nextDir = {x: 0, y: -1};
+        if (e.key === 'ArrowDown' && p1.dir.y === 0) p1.nextDir = {x: 0, y: 1};
+        if (e.key === 'ArrowLeft' && p1.dir.x === 0) p1.nextDir = {x: -1, y: 0};
+        if (e.key === 'ArrowRight' && p1.dir.x === 0) p1.nextDir = {x: 1, y: 0};
+
+        // P2: WASD
+        const k = e.key.toLowerCase();
+        if (k === 'w' && p2.dir.y === 0) p2.nextDir = {x: 0, y: -1};
+        if (k === 's' && p2.dir.y === 0) p2.nextDir = {x: 0, y: 1};
+        if (k === 'a' && p2.dir.x === 0) p2.nextDir = {x: -1, y: 0};
+        if (k === 'd' && p2.dir.x === 0) p2.nextDir = {x: 1, y: 0};
+    };
+
+    function drawWorm(w) {
+        w.body.forEach((seg, i) => {
+            ctx.fillStyle = w.color;
+            const sizeMod = Math.max(2, (grid/2) * (1 - i/w.body.length) + 4); // Tapering tail
+            const centerX = seg.x * grid + grid/2;
+            const centerY = seg.y * grid + grid/2;
+            
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, sizeMod, 0, Math.PI*2);
+            ctx.fill();
+            
+            // Add a little highlight on the head
+            if (i === 0) {
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(centerX - 2, centerY - 2, 2, 0, Math.PI*2);
+                ctx.fill();
+            }
+        });
+    }
+
+    function update(w, other) {
+        w.dir = w.nextDir;
+        const head = { x: w.body[0].x + w.dir.x, y: w.body[0].y + w.dir.y };
+
+        if (head.x < 0 || head.x >= canvas.width/grid || head.y < 0 || head.y >= canvas.height/grid ||
+            w.body.some(s => s.x === head.x && s.y === head.y) ||
+            other.body.some(s => s.x === head.x && s.y === head.y)) return true;
+
+        w.body.unshift(head);
+        if (head.x === star.x && head.y === star.y) {
+            w.score++;
+            document.getElementById(w === p1 ? 'p1-score' : 'p2-score').innerText = w.score;
+            spawnStar();
+            if (w.score >= 29) { alert("MISSION COMPLETE: 29 STARS COLLECTED!"); location.reload(); }
+        } else {
+            w.body.pop();
+        }
+        return false;
+    }
+
+    function runGame() {
+        if (!gameActive) return;
+        if (update(p1, p2) || update(p2, p1)) {
+            gameActive = false;
+            alert("COLLISION DETECTED! Game Over.");
+            location.reload();
+            return;
+        }
+        
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Star glow
+        ctx.shadowBlur = 15; ctx.shadowColor = '#f1c40f';
+        ctx.fillStyle = '#f1c40f';
+        ctx.beginPath();
+        ctx.arc(star.x * grid + grid/2, star.y * grid + grid/2, 6, 0, Math.PI*2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        drawWorm(p1);
+        drawWorm(p2);
+
+        setTimeout(runGame, 90);
+    }
+
+    init();
+</script>
+</body>
+</html>
